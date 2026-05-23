@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>성우 샘플2</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #F7F6F2; --surface: #FFFFFF;
+  --border: rgba(0,0,0,0.1); --border-strong: rgba(0,0,0,0.22);
+  --text-primary: #1A1917; --text-muted: #A8A7A3;
+  --progress-bg: rgba(0,0,0,0.08); --progress-fill: #1A1917;
+  --radius: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141412; --surface: #1E1D1B;
+    --border: rgba(255,255,255,0.08); --border-strong: rgba(255,255,255,0.2);
+    --text-primary: #F0EFE9; --text-muted: #5C5B58;
+    --progress-bg: rgba(255,255,255,0.1); --progress-fill: #F0EFE9;
+  }
+}
+body {
+  background: var(--bg); color: var(--text-primary);
+  font-family: -apple-system, "Pretendard", "Apple SD Gothic Neo", sans-serif;
+  min-height: 100vh; padding: 48px 20px 80px;
+  display: flex; justify-content: center;
+}
+.container { width: 100%; max-width: 560px; }
+header { margin-bottom: 44px; }
+.eyebrow { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; }
+h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
+.section { margin-bottom: 36px; }
+.section-header {
+  font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--text-muted); margin-bottom: 10px; padding-bottom: 8px;
+  border-bottom: 0.5px solid var(--border);
+}
+.track-list { display: flex; flex-direction: column; gap: 6px; }
+.track {
+  background: var(--surface); border: 0.5px solid var(--border);
+  border-radius: var(--radius); padding: 14px 16px;
+  display: grid; grid-template-columns: 40px 1fr;
+  grid-template-rows: auto auto; column-gap: 14px; row-gap: 10px;
+  align-items: center; cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.track:hover, .track.active { border-color: var(--border-strong); background: var(--bg); }
+.play-btn {
+  grid-row: 1 / 3; width: 40px; height: 40px; border-radius: 50%;
+  border: 0.5px solid var(--border-strong); background: transparent;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; color: var(--text-primary); flex-shrink: 0;
+  transition: transform 0.1s; -webkit-tap-highlight-color: transparent;
+}
+.play-btn:active { transform: scale(0.92); }
+.track-info { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.track-name { font-size: 14px; font-weight: 500; }
+.track-time { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.progress-wrap { height: 3px; background: var(--progress-bg); border-radius: 2px; cursor: pointer; }
+.progress-bar { height: 100%; border-radius: 2px; background: var(--progress-fill); width: 0%; transition: width 0.1s linear; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <p class="eyebrow">Voice Sample</p>
+    <h1>성우 샘플2</h1>
+  </header>
+  <div id="player"></div>
+</div>
+<script>
+const TRACKS = [
+  { section: "이나", name: "이나 01", src: "ina_01.mp3" },
+  { section: "이나", name: "이나 02", src: "ina_02.mp3" },
+  { section: "이나", name: "이나 03", src: "ina_03.mp3" },
+  { section: "캐릭터", name: "캐릭터 01", src: "char_01.mp3" },
+  { section: "캐릭터", name: "캐릭터 01 (피치 낮게)", src: "char_01_low.mp3" },
+  { section: "캐릭터", name: "캐릭터 02", src: "char_02.mp3" },
+  { section: "캐릭터", name: "캐릭터 03", src: "char_03.mp3" },
+  { section: "캐릭터", name: "캐릭터 04", src: "char_04.mp3" }
+];
+const PLAY = `<svg width="13" height="13" viewBox="0 0 13 13" fill="currentColor"><path d="M2.5 2L10.5 6.5L2.5 11Z"/></svg>`;
+const PAUSE = `<svg width="13" height="13" viewBox="0 0 13 13" fill="currentColor"><rect x="2" y="1.5" width="3.5" height="10" rx="1"/><rect x="7.5" y="1.5" width="3.5" height="10" rx="1"/></svg>`;
+
+function fmt(s) {
+  if (!isFinite(s)||isNaN(s)) return '0:00';
+  return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+}
+
+let cur = null;
+function stopCurrent() {
+  if (!cur) return;
+  cur.audio.pause(); cur.audio.currentTime = 0;
+  cur.btn.innerHTML = PLAY;
+  cur.el.classList.remove('active');
+  cur.bar.style.width = '0%';
+  cur.time.textContent = '0:00 / ' + fmt(cur.audio.duration);
+  cur = null;
+}
+
+const sections = {}, order = [];
+TRACKS.forEach(t => {
+  if (!sections[t.section]) { sections[t.section] = []; order.push(t.section); }
+  sections[t.section].push(t);
+});
+
+const player = document.getElementById('player');
+order.forEach(section => {
+  const sec = document.createElement('div'); sec.className = 'section';
+  const hdr = document.createElement('div'); hdr.className = 'section-header'; hdr.textContent = section;
+  const list = document.createElement('div'); list.className = 'track-list';
+  sec.appendChild(hdr); sec.appendChild(list); player.appendChild(sec);
+
+  sections[section].forEach(t => {
+    const audio = new Audio(t.src);
+    audio.preload = 'none';
+
+    const el = document.createElement('div'); el.className = 'track';
+    const btn = document.createElement('button');
+    btn.className = 'play-btn'; btn.setAttribute('aria-label', t.name + ' 재생'); btn.innerHTML = PLAY;
+
+    const info = document.createElement('div'); info.className = 'track-info';
+    const nameEl = document.createElement('span'); nameEl.className = 'track-name'; nameEl.textContent = t.name;
+    const timeEl = document.createElement('span'); timeEl.className = 'track-time'; timeEl.textContent = '0:00';
+    info.appendChild(nameEl); info.appendChild(timeEl);
+
+    const pw = document.createElement('div'); pw.className = 'progress-wrap';
+    const pb = document.createElement('div'); pb.className = 'progress-bar';
+    pw.appendChild(pb);
+
+    el.appendChild(btn); el.appendChild(info); el.appendChild(pw);
+    list.appendChild(el);
+
+    audio.addEventListener('loadedmetadata', () => { timeEl.textContent = fmt(audio.duration); });
+    audio.addEventListener('timeupdate', () => {
+      if (!audio.duration) return;
+      pb.style.width = (audio.currentTime/audio.duration*100)+'%';
+      timeEl.textContent = fmt(audio.currentTime)+' / '+fmt(audio.duration);
+    });
+    audio.addEventListener('ended', () => {
+      btn.innerHTML = PLAY; el.classList.remove('active');
+      pb.style.width = '0%'; timeEl.textContent = '0:00 / '+fmt(audio.duration); cur = null;
+    });
+
+    function scrub(cx) {
+      if (!audio.duration) return;
+      const r = pw.getBoundingClientRect();
+      audio.currentTime = Math.max(0,Math.min(1,(cx-r.left)/r.width))*audio.duration;
+    }
+    pw.addEventListener('click', e => { e.stopPropagation(); scrub(e.clientX); });
+    pw.addEventListener('touchstart', e => { e.stopPropagation(); scrub(e.touches[0].clientX); }, {passive:true});
+
+    function toggle() {
+      if (cur && cur.audio !== audio) stopCurrent();
+      if (!audio.paused) {
+        audio.pause(); btn.innerHTML = PLAY; el.classList.remove('active'); cur = null;
+      } else {
+        audio.play(); btn.innerHTML = PAUSE; el.classList.add('active');
+        cur = {audio, el, btn, time: timeEl, bar: pb};
+      }
+    }
+    btn.addEventListener('click', e => { e.stopPropagation(); toggle(); });
+    el.addEventListener('click', toggle);
+  });
+});
+</script>
+</body>
+</html>
